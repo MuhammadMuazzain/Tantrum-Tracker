@@ -1,0 +1,117 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String          @id @default(uuid()) @db.Uuid
+  email         String          @unique
+  passwordHash  String          @map("password_hash")
+  createdAt     DateTime        @default(now()) @map("created_at")
+
+  tantrumEvents TantrumEvent[]
+  deviceTokens  DeviceToken[]
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+
+  @@map("users")
+}
+
+model TantrumEvent {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  audioKey        String       @map("audio_url") // stores S3/R2 key only
+  transcriptEnc   Bytes?       @map("transcript") // pgcrypto ciphertext (bytea)
+  recordedAt      DateTime     @map("recorded_at")
+  durationSeconds Int          @map("duration_seconds")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  notifiedAt      DateTime?    @map("notified_at")
+
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reflection      Reflection?
+  aiInsight       AiInsight?
+
+  @@index([userId, recordedAt])
+  @@map("tantrum_events")
+}
+
+model Reflection {
+  id               String      @id @default(uuid()) @db.Uuid
+  tantrumEventId   String      @unique @map("tantrum_event_id") @db.Uuid
+  q1TriggerEnc     Bytes?      @map("q1_trigger")
+  q2AftermathEnc   Bytes?      @map("q2_aftermath")
+  q3ChildStateEnc  Bytes?      @map("q3_child_state")
+  q4ParentResponseEnc Bytes?   @map("q4_parent_response")
+  // Non-PHI-ish derived tags for aggregation (optional)
+  childStateTags   String[]    @default([]) @map("child_state_tags")
+  submittedAt      DateTime    @default(now()) @map("submitted_at")
+
+  tantrumEvent     TantrumEvent @relation(fields: [tantrumEventId], references: [id], onDelete: Cascade)
+
+  @@map("reflections")
+}
+
+model AiInsight {
+  id                String    @id @default(uuid()) @db.Uuid
+  tantrumEventId    String    @unique @map("tantrum_event_id") @db.Uuid
+  patternsEnc       Bytes?    @map("patterns")
+  behavioralStrategiesEnc Bytes? @map("behavioral_strategies")
+  emotionalTrendsEnc Bytes?   @map("emotional_trends")
+  clinicianSummaryEnc Bytes?  @map("clinician_summary")
+  fullResponseEnc   Bytes?    @map("full_response") // encrypted JSON string
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  tantrumEvent      TantrumEvent @relation(fields: [tantrumEventId], references: [id], onDelete: Cascade)
+
+  @@map("ai_insights")
+}
+
+model DeviceToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  token     String
+  platform  String?  // ios/android/web
+  createdAt DateTime @default(now()) @map("created_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, token])
+  @@map("device_tokens")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @map("token_hash")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
+  action      String   // e.g. READ/CREATE/UPDATE/DELETE
+  resource    String   // e.g. tantrum_events/reflections/ai_insights
+  resourceId  String?  @map("resource_id")
+  method      String
+  path        String
+  ip          String?  @map("ip")
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
